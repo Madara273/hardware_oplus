@@ -12,14 +12,17 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.media.AudioSystem
+import android.os.SystemClock
+import android.os.UserHandle
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.os.UserHandle
 import android.provider.Settings
+import android.util.Log
 import android.view.KeyEvent
 import com.android.internal.os.DeviceKeyHandler
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 
 class KeyHandler(private val context: Context) : DeviceKeyHandler {
@@ -38,6 +41,7 @@ class KeyHandler(private val context: Context) : DeviceKeyHandler {
 
     private val executorService = Executors.newSingleThreadExecutor()
 
+    @Volatile
     private var wasMuted = false
     private val broadcastReceiver =
         object : BroadcastReceiver() {
@@ -84,7 +88,13 @@ class KeyHandler(private val context: Context) : DeviceKeyHandler {
     }
 
     private fun populateKeyState(firstRun: Boolean) {
-        when (File("/proc/tristatekey/tri_state").readText().trim()) {
+        val state = try {
+            File("/proc/tristatekey/tri_state").readText().trim()
+        } catch (e: IOException) {
+            Log.w(TAG, "Unable to read tri-state key state", e)
+            return
+        }
+        when (state) {
             "1" -> handleMode(POSITION_TOP, firstRun)
             "2" -> handleMode(POSITION_MIDDLE, firstRun)
             "3" -> handleMode(POSITION_BOTTOM, firstRun)
@@ -106,18 +116,22 @@ class KeyHandler(private val context: Context) : DeviceKeyHandler {
 
         val mode =
             when (position) {
-                POSITION_TOP -> sharedPreferences.getString(ALERT_SLIDER_TOP_KEY, "0")!!.toInt()
+                POSITION_TOP ->
+                    sharedPreferences.getString(ALERT_SLIDER_TOP_KEY, null)?.toIntOrNull()
+                        ?: AudioManager.RINGER_MODE_SILENT
                 POSITION_MIDDLE ->
-                    sharedPreferences.getString(ALERT_SLIDER_MIDDLE_KEY, "1")!!.toInt()
+                    sharedPreferences.getString(ALERT_SLIDER_MIDDLE_KEY, null)?.toIntOrNull()
+                        ?: AudioManager.RINGER_MODE_VIBRATE
                 POSITION_BOTTOM ->
-                    sharedPreferences.getString(ALERT_SLIDER_BOTTOM_KEY, "2")!!.toInt()
+                    sharedPreferences.getString(ALERT_SLIDER_BOTTOM_KEY, null)?.toIntOrNull()
+                        ?: AudioManager.RINGER_MODE_NORMAL
                 else -> return
             }
 
         executorService.submit {
             when (mode) {
                 AudioManager.RINGER_MODE_SILENT -> {
-                    setZenMode(Settings.Global.ZEN_MODE_OFF)
+                    if (!setZenMode(Settings.Global.ZEN_MODE_OFF)) return@submit
                     audioManager.ringerModeInternal = mode
                     if (muteMedia) {
                         audioManager.adjustVolume(AudioManager.ADJUST_MUTE, 0)
@@ -126,7 +140,7 @@ class KeyHandler(private val context: Context) : DeviceKeyHandler {
                 }
                 AudioManager.RINGER_MODE_VIBRATE,
                 AudioManager.RINGER_MODE_NORMAL -> {
-                    setZenMode(Settings.Global.ZEN_MODE_OFF)
+                    if (!setZenMode(Settings.Global.ZEN_MODE_OFF)) return@submit
                     audioManager.ringerModeInternal = mode
                     if (muteMedia && wasMuted) {
                         audioManager.adjustVolume(AudioManager.ADJUST_UNMUTE, 0)
@@ -136,7 +150,7 @@ class KeyHandler(private val context: Context) : DeviceKeyHandler {
                 ZEN_TOTAL_SILENCE,
                 ZEN_ALARMS_ONLY -> {
                     audioManager.ringerModeInternal = AudioManager.RINGER_MODE_NORMAL
-                    setZenMode(mode - ZEN_OFFSET)
+                    if (!setZenMode(mode - ZEN_OFFSET)) return@submit
                     if (muteMedia && wasMuted) {
                         audioManager.adjustVolume(AudioManager.ADJUST_UNMUTE, 0)
                     }
@@ -150,14 +164,23 @@ class KeyHandler(private val context: Context) : DeviceKeyHandler {
         }
     }
 
-    private fun setZenMode(zenMode: Int) {
-        // Set zen mode
+    private fun setZenMode(zenMode: Int): Boolean {
         notificationManager.setZenMode(zenMode, null, TAG)
 
-        // Wait until zen mode change is committed
+        val deadline = SystemClock.elapsedRealtime() + ZEN_MODE_TIMEOUT_MS
         while (notificationManager.zenMode != zenMode) {
-            Thread.sleep(10)
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                Log.w(TAG, "Timed out waiting for Zen mode $zenMode")
+                return false
+            }
+            try {
+                Thread.sleep(ZEN_MODE_POLL_MS)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
         }
+        return true
     }
 
     private fun sendNotification(position: Int, mode: Int) {
@@ -190,6 +213,8 @@ class KeyHandler(private val context: Context) : DeviceKeyHandler {
 
         // ZEN constants
         private const val ZEN_OFFSET = 2
+        private const val ZEN_MODE_TIMEOUT_MS = 5_000L
+        private const val ZEN_MODE_POLL_MS = 10L
         const val ZEN_PRIORITY_ONLY = 3
         const val ZEN_TOTAL_SILENCE = 4
         const val ZEN_ALARMS_ONLY = 5
