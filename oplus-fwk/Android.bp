@@ -4,12 +4,49 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 
-java_library {
-    name: "oplus-fwk",
-    installable: true,
-
+// Camera and gallery compatibility from varakumar02/android_hardware_oplus at 332009eff1.
+filegroup {
+    name: "oplus-fwk-sources",
     srcs: [
         "src/**/*.aidl",
         "src/**/*.java",
-    ],
+    ] + select(soong_config_variable("oplus_fwk", "oos_camera"), {
+        true: ["oos-camera/**/*.java"],
+        default: [],
+    }),
+    exclude_srcs: select(soong_config_variable("oplus_fwk", "oos_camera"), {
+        true: [
+            "src/android/app/OplusActivityManager.java",
+            "src/android/app/OplusWhiteListManager.java",
+            "src/android/bluetooth/OplusBluetoothAdapter.java",
+            "src/android/hardware/camera2/OplusCameraManager.java",
+            "src/android/os/OplusKeyEventManager.java",
+            "src/android/os/OplusSystemProperties.java",
+            "src/android/telephony/OplusTelephonyManager.java",
+            "src/android/view/OplusWindowManager.java",
+            "src/com/oplus/app/OPlusAccessControlManager.java",
+            "src/com/oplus/app/OplusAppEnterInfo.java",
+            "src/com/oplus/app/OplusAppExitInfo.java",
+            "src/com/oplus/app/OplusAppInfo.java",
+            "src/com/oplus/app/OplusAppSwitchConfig.java",
+            "src/com/oplus/flexiblewindow/FlexibleTaskView.java",
+            "src/com/oplus/orms/OplusResourceManager.java",
+            "src/com/oplus/os/OplusBuild.java",
+            "src/com/oplus/os/OplusUsbEnvironment.java",
+            "src/com/oplus/osense/OsenseResClient.java",
+            "src/com/oplus/osense/OsenseResEventClient.java",
+            "src/com/oplus/screenshot/OplusLongshotCustomController.java",
+            "src/com/oplus/uifirst/OplusUIFirstManager.java",
+            "src/com/oplus/wrapper/os/SystemProperties.java",
+            "src/com/oplus/zoomwindow/OplusZoomWindowInfo.java",
+            "src/com/oplus/zoomwindow/OplusZoomWindowManager.java",
+        ],
+        default: [],
+    }),
+}
+
+java_library {
+    name: "oplus-fwk",
+    installable: true,
+    srcs: [":oplus-fwk-sources"],
 }
