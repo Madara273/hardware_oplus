@@ -52,6 +52,7 @@ genfscon proc /shell-temp    u:object_r:proc_horae:s0
 genfscon proc /mm_fb    u:object_r:vendor_proc_mm_fb:s0
 
 # Performance
+genfscon sysfs /devices/system/cpu/qcom_lpm/parameters/sleep_disabled u:object_r:vendor_sysfs_msm_power:s0
 genfscon proc /oplus_scheduler                                     u:object_r:vendor_proc_oplus_scheduler:s0
 genfscon proc /task_info/task_sched_info/d_backtrace               u:object_r:vendor_proc_oplus_ctp:s0
 genfscon proc /task_info/task_sched_info/d_convert                 u:object_r:vendor_proc_oplus_ctp:s0
