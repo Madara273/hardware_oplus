@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <aidl/android/hardware/power/IPower.h>
 #include <android-base/properties.h>
 #include <android-base/strings.h>
 #include <android/hardware/biometrics/fingerprint/2.1/types.h>
@@ -28,6 +29,8 @@
 
 #include <oplus/oplus_display_panel.h>
 #include <vendor/oplus/hardware/biometrics/fingerprint/2.1/IBiometricsFingerprint.h>
+
+#include <mutex>
 
 namespace android {
 namespace hardware {
@@ -120,6 +123,8 @@ class BiometricsFingerprint : public IBiometricsFingerprint,
                                          "UFF ");
     }
 
+    void boostPower();
+
     bool setDimlayerHbm(unsigned int value) {
         return isUdfps() && ioctl(mOplusDisplayFd, PANEL_IOCTL_SET_DIMLAYER_HBM, &value) == 0;
     }
@@ -132,6 +137,9 @@ class BiometricsFingerprint : public IBiometricsFingerprint,
     sp<V2_1::IBiometricsFingerprintClientCallback> mClientCallback;
 
     int mOplusDisplayFd;
+
+    std::mutex mPowerLock;
+    std::shared_ptr<::aidl::android::hardware::power::IPower> mPower;
 };
 
 }  // namespace implementation

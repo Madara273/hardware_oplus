@@ -18,6 +18,18 @@
 
 #include "BiometricsFingerprint.h"
 
+#include <android/binder_manager.h>
+
+using ::aidl::android::hardware::power::Boost;
+using ::aidl::android::hardware::power::IPower;
+
+namespace {
+
+// The same time as the stock HAL asks for on touch down.
+constexpr int32_t kFingerDownBoostMs = 500;
+
+}  // namespace
+
 namespace android {
 namespace hardware {
 namespace biometrics {
@@ -86,9 +98,29 @@ Return<bool> BiometricsFingerprint::isUdfps(uint32_t sensorID) {
 }
 
 Return<void> BiometricsFingerprint::onFingerDown(uint32_t x, uint32_t y, float minor, float major) {
+    boostPower();
     setDimlayerHbm(1);
     setFpPress(1);
     return isUff() ? Void() : mOplusBiometricsFingerprint->onFingerDown(x, y, minor, major);
+}
+
+// The stock HAL asks the OSense service for this, which only exists on the stock ROM.
+void BiometricsFingerprint::boostPower() {
+    std::lock_guard<std::mutex> lock(mPowerLock);
+
+    if (mPower == nullptr) {
+        const std::string instance = std::string(IPower::descriptor) + "/default";
+        mPower = IPower::fromBinder(
+                ::ndk::SpAIBinder(AServiceManager_checkService(instance.c_str())));
+        if (mPower == nullptr) {
+            return;
+        }
+    }
+
+    if (!mPower->setBoost(Boost::INTERACTION, kFingerDownBoostMs).isOk()) {
+        // Look the service up again next time in case it was restarted.
+        mPower = nullptr;
+    }
 }
 
 Return<void> BiometricsFingerprint::onFingerUp() {
